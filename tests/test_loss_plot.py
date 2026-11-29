@@ -16,7 +16,20 @@ class LossPlotTests(unittest.TestCase):
         self.assertTrue(root.tag.endswith("svg"))
         self.assertIn("Training epoch", svg)
         self.assertIn("Mean squared error", svg)
-        self.assertIn("0.25", svg)
+        ns = {"svg": "http://www.w3.org/2000/svg"}
+        self.assertEqual(root.get("role"), "img")
+        self.assertEqual(root.get("aria-labelledby"), "chart-title chart-desc")
+        self.assertEqual(root.find("svg:title", ns).get("id"), "chart-title")
+        self.assertEqual(root.find("svg:desc", ns).get("id"), "chart-desc")
+
+        # Data values need not coincide with the padded axis tick labels.
+        line = root.find("svg:polyline", ns)
+        points = [tuple(map(float, pair.split(",")))
+                  for pair in line.get("points").split()]
+        self.assertEqual(len(points), 2)
+        for (x, y), epoch, loss in zip(points, (0, 10), (0.25, 0.1)):
+            self.assertAlmostEqual(x, 86 + 604 * epoch / 10, places=2)
+            self.assertAlmostEqual(y, 345 - 300 * loss / 0.2625, places=2)
 
     def test_single_point_and_zero_loss(self):
         root = ET.fromstring(render_loss_svg([Metric(0, 0.0)]))
