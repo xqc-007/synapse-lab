@@ -1,4 +1,4 @@
-"""Export in-sample classification diagnostics for a recorded experiment."""
+"""Export classification diagnostics for a recorded experiment."""
 
 import json
 from dataclasses import asdict
@@ -13,15 +13,20 @@ from synapse.visualisation.confusion_plot import render_confusion_svg
 def save_classification_report(
     result: ExperimentResult, targets: Sequence[int],
     directory: str | Path, threshold: float = 0.5,
+    *, use_evaluation: bool = False,
 ) -> Path:
-    """Export experiment history and diagnostics for aligned training labels.
+    """Export diagnostics for labels aligned with the selected predictions.
 
-    These predictions describe the training samples, not held-out performance.
+    Evaluation samples are not used for training; independence is the
+    experimenter's responsibility. Training predictions remain the default.
     """
-    metrics = binary_metrics(targets, result.predictions, threshold)
+    predictions = result.evaluation_predictions if use_evaluation else result.predictions
+    if predictions is None:
+        raise ValueError("No evaluation predictions were recorded.")
+    metrics = binary_metrics(targets, predictions, threshold)
     svg = render_confusion_svg(metrics)
     report = {
-        "evaluation": "training_samples",
+        "evaluation": "evaluation_samples" if use_evaluation else "training_samples",
         "threshold": threshold,
         "sample_count": len(targets),
         "counts": asdict(metrics),
