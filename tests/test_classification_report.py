@@ -41,3 +41,27 @@ class ClassificationReportTests(unittest.TestCase):
             report = json.loads(path.read_text(encoding="utf-8"))
             self.assertIsNone(report["precision"])
             self.assertEqual(report["recall"], 0.0)
+
+    def test_evaluation_report_uses_evaluation_predictions(self):
+        result = ExperimentResult(
+            self.result.config, self.result.metrics, self.result.predictions,
+            evaluation_predictions=(0.9, 0.1), evaluation_loss=0.01,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = save_classification_report(
+                result, [1, 0], directory, use_evaluation=True,
+            )
+            report = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(report["evaluation"], "evaluation_samples")
+            self.assertEqual(report["sample_count"], 2)
+            self.assertEqual(report["accuracy"], 1.0)
+            ElementTree.parse(Path(directory) / "confusion.svg")
+
+    def test_missing_evaluation_predictions_do_not_create_report(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "report"
+            with self.assertRaises(ValueError):
+                save_classification_report(
+                    self.result, [0, 1], destination, use_evaluation=True,
+                )
+            self.assertFalse(destination.exists())
