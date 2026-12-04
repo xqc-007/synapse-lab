@@ -1,6 +1,8 @@
 """Versioned JSON-compatible snapshots of dense network parameters."""
 
+import json
 import math
+from pathlib import Path
 
 from synapse.network import DenseNetwork
 
@@ -63,3 +65,15 @@ def snapshot_network(network: DenseNetwork) -> dict:
     }
     restore_network(state)
     return state
+
+
+def save_network(network: DenseNetwork, path: str | Path) -> None:
+    """Save validated parameters as UTF-8 JSON, replacing an existing file."""
+    state = snapshot_network(network)
+    payload = json.dumps(state, indent=2, allow_nan=False) + "\n"
+    Path(path).write_text(payload, encoding="utf-8")
+
+
+def load_network(path: str | Path) -> DenseNetwork:
+    """Load a versioned JSON snapshot and validate its parameters."""
+    return restore_network(json.loads(Path(path).read_text(encoding="utf-8")))
