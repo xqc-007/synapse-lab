@@ -1,8 +1,10 @@
 import copy
 import json
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from synapse.checkpoint import restore_network, snapshot_network
+from synapse.checkpoint import load_network, restore_network, save_network, snapshot_network
 from synapse.experiments.xor import SAMPLES
 from synapse.network import DenseNetwork
 
@@ -45,3 +47,35 @@ class CheckpointTests(unittest.TestCase):
         del state["output_bias"]
         with self.assertRaises(ValueError):
             restore_network(state)
+
+
+    def test_file_round_trip(self):
+        network = DenseNetwork(2, 3)
+        network.train_step(SAMPLES)
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "model.json"
+            save_network(network, path)
+            restored = load_network(str(path))
+            self.assertEqual(snapshot_network(network), snapshot_network(restored))
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["version"], 1)
+
+    def test_invalid_model_files(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "model.json"
+            with self.assertRaises(FileNotFoundError):
+                load_network(path)
+            for payload in ("{", '{"version": 2}', "null"):
+                path.write_text(payload, encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    load_network(path)
+
+    def test_invalid_network_does_not_replace_file(self):
+        network = DenseNetwork(2, 3)
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "model.json"
+            save_network(network, path)
+            original = path.read_bytes()
+            network.output_bias = float("nan")
+            with self.assertRaises(ValueError):
+                save_network(network, path)
+            self.assertEqual(path.read_bytes(), original)
