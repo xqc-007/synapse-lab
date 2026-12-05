@@ -2,6 +2,8 @@
 
 import json
 import math
+import os
+import tempfile
 from pathlib import Path
 
 from synapse.network import DenseNetwork
@@ -68,10 +70,25 @@ def snapshot_network(network: DenseNetwork) -> dict:
 
 
 def save_network(network: DenseNetwork, path: str | Path) -> None:
-    """Save validated parameters as UTF-8 JSON, replacing an existing file."""
+    """Save validated parameters as UTF-8 JSON with atomic replacement."""
     state = snapshot_network(network)
     payload = json.dumps(state, indent=2, allow_nan=False) + "\n"
-    Path(path).write_text(payload, encoding="utf-8")
+    destination = Path(path)
+    temporary = None
+    try:
+        # Keep the temporary file on the destination filesystem.
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=destination.parent,
+            prefix=".checkpoint-", suffix=".tmp", delete=False,
+        ) as stream:
+            temporary = Path(stream.name)
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, destination)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
 
 def load_network(path: str | Path) -> DenseNetwork:
