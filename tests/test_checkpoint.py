@@ -1,6 +1,7 @@
 import copy
 import json
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -79,3 +80,26 @@ class CheckpointTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 save_network(network, path)
             self.assertEqual(path.read_bytes(), original)
+
+    def test_failed_replacement_preserves_checkpoint(self):
+        network = DenseNetwork(2, 3)
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "model.json"
+            save_network(network, path)
+            original = path.read_bytes()
+            network.train_step(SAMPLES)
+            with patch("synapse.checkpoint.os.replace", side_effect=OSError("replace failed")):
+                with self.assertRaises(OSError):
+                    save_network(network, path)
+            self.assertEqual(path.read_bytes(), original)
+            self.assertEqual(list(Path(directory).iterdir()), [path])
+
+    def test_successful_replacement(self):
+        network = DenseNetwork(2, 3)
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "model.json"
+            save_network(network, path)
+            network.train_step(SAMPLES)
+            save_network(network, path)
+            self.assertEqual(snapshot_network(load_network(path)), snapshot_network(network))
+            self.assertEqual(list(Path(directory).iterdir()), [path])
