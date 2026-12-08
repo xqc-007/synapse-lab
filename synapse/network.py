@@ -63,6 +63,13 @@ class DenseNetwork:
         )
         return hidden, output
 
+    def activations(self, inputs: Sequence[float]) -> tuple[tuple[float, ...], float]:
+        """Return hidden activations and output for one input without training."""
+        hidden, output = self._forward(inputs)
+        if not all(math.isfinite(value) for value in (*hidden, output)):
+            raise ValueError("Network activations must be finite.")
+        return tuple(hidden), output
+
     def predict(self, inputs: Sequence[float]) -> float:
         """Return the estimated probability of the positive class."""
         return self._forward(inputs)[1]
