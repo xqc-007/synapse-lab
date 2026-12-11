@@ -46,3 +46,74 @@ def sample_decision_grid(
     if not all(math.isfinite(p) and 0 <= p <= 1 for row in rows for p in row):
         raise ValueError("Grid predictions must be finite probabilities.")
     return DecisionGrid(x, y, rows)
+
+
+def render_decision_svg(grid: DecisionGrid) -> str:
+    """Render sampled probabilities on a fixed white-to-blue scale."""
+    from xml.etree.ElementTree import Element, SubElement, tostring
+
+    nx, ny = len(grid.x), len(grid.y)
+    if not (2 <= nx <= 201 and 2 <= ny <= 201):
+        raise ValueError("Grid axes must contain between 2 and 201 samples.")
+    for axis in (grid.x, grid.y):
+        if not all(math.isfinite(v) for v in axis) or any(
+            a >= b for a, b in zip(axis, axis[1:])
+        ):
+            raise ValueError("Grid axes must be finite and increasing.")
+        # The sampler produces regular axes; reject non-uniform external grids.
+        scale = max(abs(axis[0]), abs(axis[-1]))
+        low, high = axis[0] / scale, axis[-1] / scale
+        if any(not math.isclose(v / scale, low + (high - low) * i / (len(axis)-1),
+                                rel_tol=1e-9, abs_tol=1e-12)
+               for i, v in enumerate(axis)):
+            raise ValueError("Grid axes must be regularly spaced.")
+    if len(grid.probabilities) != ny or any(
+        len(row) != nx or not all(math.isfinite(p) and 0 <= p <= 1 for p in row)
+        for row in grid.probabilities
+    ):
+        raise ValueError("Grid probabilities must match the axes and lie in [0, 1].")
+
+    root = Element("svg", {"xmlns": "http://www.w3.org/2000/svg",
+                           "viewBox": "0 0 640 560", "role": "img",
+                           "aria-labelledby": "decision-title decision-desc"})
+    SubElement(root, "title", id="decision-title").text = "Decision surface"
+    SubElement(root, "desc", id="decision-desc").text = (
+        "Sampled class-one probabilities, white at zero and blue at one. "
+        "The vertical axis increases upwards; cells are nearest-sample regions."
+    )
+    SubElement(root, "rect", width="640", height="560", fill="white")
+
+    def label(x, y, value, anchor="middle"):
+        SubElement(root, "text", {"x": str(x), "y": str(y),
+                   "text-anchor": anchor, "font-size": "12",
+                   "fill": "#111827"}).text = value
+
+    def edges(i, n):
+        return max(0, (i - 0.5)/(n-1)), min(1, (i + 0.5)/(n-1))
+
+    for j, row in enumerate(grid.probabilities):
+        bottom, top = edges(j, ny)
+        for i, p in enumerate(row):
+            left, right = edges(i, nx)
+            SubElement(root, "rect", {
+                "x": str(100 + 400*left), "y": str(40 + 400*(1-top)),
+                "width": str(400*(right-left)), "height": str(400*(top-bottom)),
+                "fill": "#245a81", "fill-opacity": str(p),
+                "data-x-index": str(i), "data-y-index": str(j),
+                "data-probability": repr(float(p)),
+            })
+    SubElement(root, "rect", x="100", y="40", width="400", height="400",
+               fill="none", stroke="#374151")
+    for i in (0, nx-1):
+        label(100 + 400*i/(nx-1), 458, format(grid.x[i], ".6g"))
+    for j in (0, ny-1):
+        label(94, 444 - 400*j/(ny-1), format(grid.y[j], ".6g"), "end")
+    label(300, 480, "Input feature 1")
+    label(100, 25, "Input feature 2", "start")
+    for i in range(20):
+        SubElement(root, "rect", x=str(100+20*i), y="500", width="20",
+                   height="12", fill="#245a81", **{"fill-opacity": str(i/19)})
+    label(100, 530, "0")
+    label(500, 530, "1")
+    label(300, 548, "Class-one probability")
+    return tostring(root, encoding="unicode") + "\n"
