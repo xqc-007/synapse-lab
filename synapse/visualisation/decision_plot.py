@@ -52,26 +52,8 @@ def render_decision_svg(grid: DecisionGrid) -> str:
     """Render sampled probabilities on a fixed white-to-blue scale."""
     from xml.etree.ElementTree import Element, SubElement, tostring
 
+    _validate_grid(grid)
     nx, ny = len(grid.x), len(grid.y)
-    if not (2 <= nx <= 201 and 2 <= ny <= 201):
-        raise ValueError("Grid axes must contain between 2 and 201 samples.")
-    for axis in (grid.x, grid.y):
-        if not all(math.isfinite(v) for v in axis) or any(
-            a >= b for a, b in zip(axis, axis[1:])
-        ):
-            raise ValueError("Grid axes must be finite and increasing.")
-        # The sampler produces regular axes; reject non-uniform external grids.
-        scale = max(abs(axis[0]), abs(axis[-1]))
-        low, high = axis[0] / scale, axis[-1] / scale
-        if any(not math.isclose(v / scale, low + (high - low) * i / (len(axis)-1),
-                                rel_tol=1e-9, abs_tol=1e-12)
-               for i, v in enumerate(axis)):
-            raise ValueError("Grid axes must be regularly spaced.")
-    if len(grid.probabilities) != ny or any(
-        len(row) != nx or not all(math.isfinite(p) and 0 <= p <= 1 for p in row)
-        for row in grid.probabilities
-    ):
-        raise ValueError("Grid probabilities must match the axes and lie in [0, 1].")
 
     root = Element("svg", {"xmlns": "http://www.w3.org/2000/svg",
                            "viewBox": "0 0 640 560", "role": "img",
@@ -117,3 +99,67 @@ def render_decision_svg(grid: DecisionGrid) -> str:
     label(500, 530, "1")
     label(300, 548, "Class-one probability")
     return tostring(root, encoding="unicode") + "\n"
+
+
+def _validate_grid(grid: DecisionGrid) -> None:
+    """Validate the shared numerical contract for decision plots."""
+    nx, ny = len(grid.x), len(grid.y)
+    if not (2 <= nx <= 201 and 2 <= ny <= 201):
+        raise ValueError("Grid axes must contain between 2 and 201 samples.")
+    for axis in (grid.x, grid.y):
+        if not all(math.isfinite(v) for v in axis) or any(
+            a >= b for a, b in zip(axis, axis[1:])
+        ):
+            raise ValueError("Grid axes must be finite and increasing.")
+        # The sampler produces regular axes; reject non-uniform external grids.
+        scale = max(abs(axis[0]), abs(axis[-1]))
+        low, high = axis[0] / scale, axis[-1] / scale
+        if any(not math.isclose(v / scale, low + (high - low) * i / (len(axis)-1),
+                                rel_tol=1e-9, abs_tol=1e-12)
+               for i, v in enumerate(axis)):
+            raise ValueError("Grid axes must be regularly spaced.")
+    if len(grid.probabilities) != ny or any(
+        len(row) != nx or not all(math.isfinite(p) and 0 <= p <= 1 for p in row)
+        for row in grid.probabilities
+    ):
+        raise ValueError("Grid probabilities must match the axes and lie in [0, 1].")
+
+
+def decision_segments(grid: DecisionGrid, threshold: float = 0.5):
+    """Return line segments in feature coordinates using marching squares.
+
+    Equality belongs to the upper class. Ambiguous saddle cells use the
+    bilinear centre value to choose connectivity. Segments approximate
+    the sampled surface rather than exact network level sets.
+    """
+    _validate_grid(grid)
+    if not math.isfinite(threshold) or not 0 < threshold < 1:
+        raise ValueError("Threshold must lie strictly between zero and one.")
+    segments = []
+    for j in range(len(grid.y) - 1):
+        for i in range(len(grid.x) - 1):
+            points = ((grid.x[i], grid.y[j]), (grid.x[i+1], grid.y[j]),
+                      (grid.x[i+1], grid.y[j+1]), (grid.x[i], grid.y[j+1]))
+            values = (grid.probabilities[j][i], grid.probabilities[j][i+1],
+                      grid.probabilities[j+1][i+1], grid.probabilities[j+1][i])
+            above = tuple(v >= threshold for v in values)
+            crossings = {}
+            for a in range(4):
+                b = (a + 1) % 4
+                if above[a] == above[b]:
+                    continue
+                t = (threshold - values[a]) / (values[b] - values[a])
+                crossings[a] = tuple(
+                    (1-t)*u + t*v for u, v in zip(points[a], points[b])
+                )
+            if len(crossings) == 2:
+                pairs = (tuple(crossings),)
+            elif len(crossings) == 4:
+                centre_above = sum(values) / 4 >= threshold
+                pairs = ((0, 1), (2, 3)) if centre_above == above[0] else ((3, 0), (1, 2))
+            else:
+                continue
+            for a, b in pairs:
+                if crossings[a] != crossings[b]:
+                    segments.append((crossings[a], crossings[b]))
+    return tuple(segments)
