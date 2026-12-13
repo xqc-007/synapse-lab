@@ -48,12 +48,13 @@ def sample_decision_grid(
     return DecisionGrid(x, y, rows)
 
 
-def render_decision_svg(grid: DecisionGrid) -> str:
-    """Render sampled probabilities on a fixed white-to-blue scale."""
+def render_decision_svg(grid: DecisionGrid, *, threshold: float | None = None) -> str:
+    """Render sampled probabilities and an optional interpolated threshold contour."""
     from xml.etree.ElementTree import Element, SubElement, tostring
 
     _validate_grid(grid)
     nx, ny = len(grid.x), len(grid.y)
+    segments = () if threshold is None else decision_segments(grid, threshold)
 
     root = Element("svg", {"xmlns": "http://www.w3.org/2000/svg",
                            "viewBox": "0 0 640 560", "role": "img",
@@ -63,6 +64,10 @@ def render_decision_svg(grid: DecisionGrid) -> str:
         "Sampled class-one probabilities, white at zero and blue at one. "
         "The vertical axis increases upwards; cells are nearest-sample regions."
     )
+    if threshold is not None:
+        root.find("desc").text += (
+            f" Orange lines approximate the decision boundary at threshold {threshold}."
+        )
     SubElement(root, "rect", width="640", height="560", fill="white")
 
     def label(x, y, value, anchor="middle"):
@@ -84,6 +89,23 @@ def render_decision_svg(grid: DecisionGrid) -> str:
                 "data-x-index": str(i), "data-y-index": str(j),
                 "data-probability": repr(float(p)),
             })
+    if threshold is not None:
+        def fraction(value, axis):
+            # Scale first to avoid overflow for large opposite-sign bounds.
+            scale = max(abs(axis[0]), abs(axis[-1]))
+            low, high = axis[0] / scale, axis[-1] / scale
+            return (value / scale - low) / (high - low)
+
+        group = SubElement(root, "g", {"data-threshold": repr(float(threshold)),
+                                       "stroke": "#a34b19", "stroke-width": "2"})
+        for (ax, ay), (bx, by) in segments:
+            SubElement(group, "line", {
+                "x1": str(100 + 400 * fraction(ax, grid.x)),
+                "y1": str(440 - 400 * fraction(ay, grid.y)),
+                "x2": str(100 + 400 * fraction(bx, grid.x)),
+                "y2": str(440 - 400 * fraction(by, grid.y)),
+            })
+        label(500, 25, f"Boundary: p = {threshold:.6g}", "end")
     SubElement(root, "rect", x="100", y="40", width="400", height="400",
                fill="none", stroke="#374151")
     for i in (0, nx-1):
