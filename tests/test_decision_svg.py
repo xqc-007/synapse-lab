@@ -28,3 +28,23 @@ class DecisionSvgTests(unittest.TestCase):
         ):
             with self.subTest(grid=grid), self.assertRaises(ValueError):
                 render_decision_svg(grid)
+
+    def test_threshold_overlay(self):
+        grid = DecisionGrid((2., 6.), (-3., 5.), ((0., 0.), (1., 1.)))
+        root = fromstring(render_decision_svg(grid, threshold=.25))
+        group = next(e for e in root.iter() if "data-threshold" in e.attrib)
+        self.assertEqual(float(group.attrib["data-threshold"]), .25)
+        self.assertEqual(len(group), 1)
+        line = group[0].attrib
+        self.assertEqual({float(line["x1"]), float(line["x2"])}, {100., 500.})
+        self.assertAlmostEqual(float(line["y1"]), 340.)
+        self.assertAlmostEqual(float(line["y2"]), 340.)
+        self.assertIn("Boundary: p = 0.25", [e.text for e in root.iter()])
+        default = fromstring(render_decision_svg(grid))
+        self.assertFalse(any("data-threshold" in e.attrib for e in default.iter()))
+
+    def test_invalid_threshold(self):
+        grid = DecisionGrid((0., 1.), (0., 1.), ((0., 1.), (0., 1.)))
+        for threshold in (0., 1., float("nan")):
+            with self.subTest(threshold=threshold), self.assertRaises(ValueError):
+                render_decision_svg(grid, threshold=threshold)
