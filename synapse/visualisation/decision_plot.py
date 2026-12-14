@@ -1,6 +1,7 @@
 """Sample a two-feature classifier on a regular decision grid."""
 
 import math
+from typing import Iterable
 from dataclasses import dataclass
 
 from synapse.checkpoint import snapshot_network
@@ -48,11 +49,23 @@ def sample_decision_grid(
     return DecisionGrid(x, y, rows)
 
 
-def render_decision_svg(grid: DecisionGrid, *, threshold: float | None = None) -> str:
-    """Render sampled probabilities and an optional interpolated threshold contour."""
+def render_decision_svg(
+    grid: DecisionGrid, *, threshold: float | None = None,
+    observations: Iterable[tuple[float, float, int]] = (),
+) -> str:
+    """Render probabilities, optional contours and labelled (x, y, target) observations."""
     from xml.etree.ElementTree import Element, SubElement, tostring
 
     _validate_grid(grid)
+    samples = []
+    for x, y, target in observations:
+        if not (math.isfinite(x) and math.isfinite(y)
+                and grid.x[0] <= x <= grid.x[-1]
+                and grid.y[0] <= y <= grid.y[-1]):
+            raise ValueError("Observations must be finite and within the plot bounds.")
+        if type(target) is not int or target not in (0, 1):
+            raise ValueError("Observation labels must be integers zero or one.")
+        samples.append((x, y, target))
     nx, ny = len(grid.x), len(grid.y)
     segments = () if threshold is None else decision_segments(grid, threshold)
 
@@ -89,13 +102,13 @@ def render_decision_svg(grid: DecisionGrid, *, threshold: float | None = None) -
                 "data-x-index": str(i), "data-y-index": str(j),
                 "data-probability": repr(float(p)),
             })
-    if threshold is not None:
-        def fraction(value, axis):
-            # Scale first to avoid overflow for large opposite-sign bounds.
-            scale = max(abs(axis[0]), abs(axis[-1]))
-            low, high = axis[0] / scale, axis[-1] / scale
-            return (value / scale - low) / (high - low)
+    def fraction(value, axis):
+        # Scale first to avoid overflow for large opposite-sign bounds.
+        scale = max(abs(axis[0]), abs(axis[-1]))
+        low, high = axis[0] / scale, axis[-1] / scale
+        return (value / scale - low) / (high - low)
 
+    if threshold is not None:
         group = SubElement(root, "g", {"data-threshold": repr(float(threshold)),
                                        "stroke": "#a34b19", "stroke-width": "2"})
         for (ax, ay), (bx, by) in segments:
@@ -106,6 +119,26 @@ def render_decision_svg(grid: DecisionGrid, *, threshold: float | None = None) -
                 "y2": str(440 - 400 * fraction(by, grid.y)),
             })
         label(500, 25, f"Boundary: p = {threshold:.6g}", "end")
+    if samples:
+        root.find("desc").text += (
+            " Labelled observations: circles for class zero, squares for class one."
+        )
+        observations_group = SubElement(root, "g", {"data-observations": str(len(samples))})
+        for x, y, target in samples:
+            px = 100 + 400 * fraction(x, grid.x)
+            py = 440 - 400 * fraction(y, grid.y)
+            attrs = {"data-target": str(target), "data-x": repr(float(x)),
+                     "data-y": repr(float(y)), "stroke": "#111827",
+                     "stroke-width": "1.5", "fill": "white" if target == 0 else "#111827"}
+            if target == 0:
+                marker = SubElement(observations_group, "circle", attrs,
+                                    cx=str(px), cy=str(py), r="4")
+            else:
+                marker = SubElement(observations_group, "rect", attrs,
+                                    x=str(px-4), y=str(py-4), width="8", height="8")
+            SubElement(marker, "title").text = f"({x}, {y}): class {target}"
+        label(510, 475, "Circle: class 0", "start")
+        label(510, 490, "Square: class 1", "start")
     SubElement(root, "rect", x="100", y="40", width="400", height="400",
                fill="none", stroke="#374151")
     for i in (0, nx-1):
