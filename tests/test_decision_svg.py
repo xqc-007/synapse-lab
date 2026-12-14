@@ -48,3 +48,28 @@ class DecisionSvgTests(unittest.TestCase):
         for threshold in (0., 1., float("nan")):
             with self.subTest(threshold=threshold), self.assertRaises(ValueError):
                 render_decision_svg(grid, threshold=threshold)
+
+    def test_labelled_observations(self):
+        grid = DecisionGrid((2., 6.), (-3., 5.), ((0., 0.), (1., 1.)))
+        root = fromstring(render_decision_svg(
+            grid, threshold=.5, observations=iter(((2., -3., 0), (4., 1., 1)))))
+        group = next(e for e in root.iter() if "data-observations" in e.attrib)
+        self.assertEqual(len(group), 2)
+        circle, square = group
+        self.assertTrue(circle.tag.endswith("circle"))
+        self.assertEqual(circle.attrib["data-target"], "0")
+        self.assertAlmostEqual(float(circle.attrib["cx"]), 100.)
+        self.assertAlmostEqual(float(circle.attrib["cy"]), 440.)
+        self.assertTrue(square.tag.endswith("rect"))
+        self.assertEqual(square.attrib["data-target"], "1")
+        self.assertAlmostEqual(float(square.attrib["x"]), 296.)
+        self.assertAlmostEqual(float(square.attrib["y"]), 236.)
+        self.assertEqual(render_decision_svg(grid),
+                         render_decision_svg(grid, observations=()))
+
+    def test_invalid_observations(self):
+        grid = DecisionGrid((0., 1.), (0., 1.), ((0., 1.), (0., 1.)))
+        for sample in ((-1., 0., 0), (0., 2., 1), (float("nan"), 0., 0),
+                       (0., 0., 2), (0., 0., True)):
+            with self.subTest(sample=sample), self.assertRaises(ValueError):
+                render_decision_svg(grid, observations=(sample,))
