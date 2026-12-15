@@ -52,11 +52,22 @@ def sample_decision_grid(
 def render_decision_svg(
     grid: DecisionGrid, *, threshold: float | None = None,
     observations: Iterable[tuple[float, float, int]] = (),
+    observation_network: DenseNetwork | None = None,
 ) -> str:
-    """Render probabilities, optional contours and labelled (x, y, target) observations."""
+    """Render probabilities, contours and labelled observations.
+
+    Supply the same unchanged network used to sample the grid to evaluate
+    observations directly. Diagnostics require an explicit threshold.
+    """
     from xml.etree.ElementTree import Element, SubElement, tostring
 
     _validate_grid(grid)
+    if observation_network is not None:
+        if threshold is None:
+            raise ValueError("Observation diagnostics require an explicit threshold.")
+        if observation_network.input_size != 2:
+            raise ValueError("Observation diagnostics require two input features.")
+        snapshot_network(observation_network)
     samples = []
     for x, y, target in observations:
         if not (math.isfinite(x) and math.isfinite(y)
@@ -65,7 +76,10 @@ def render_decision_svg(
             raise ValueError("Observations must be finite and within the plot bounds.")
         if type(target) is not int or target not in (0, 1):
             raise ValueError("Observation labels must be integers zero or one.")
-        samples.append((x, y, target))
+        probability = None if observation_network is None else observation_network.predict((x, y))
+        if probability is not None and not (math.isfinite(probability) and 0 <= probability <= 1):
+            raise ValueError("Observation predictions must be finite probabilities.")
+        samples.append((x, y, target, probability))
     nx, ny = len(grid.x), len(grid.y)
     segments = () if threshold is None else decision_segments(grid, threshold)
 
@@ -124,12 +138,21 @@ def render_decision_svg(
             " Labelled observations: circles for class zero, squares for class one."
         )
         observations_group = SubElement(root, "g", {"data-observations": str(len(samples))})
-        for x, y, target in samples:
+        for x, y, target, probability in samples:
             px = 100 + 400 * fraction(x, grid.x)
             py = 440 - 400 * fraction(y, grid.y)
             attrs = {"data-target": str(target), "data-x": repr(float(x)),
                      "data-y": repr(float(y)), "stroke": "#111827",
                      "stroke-width": "1.5", "fill": "white" if target == 0 else "#111827"}
+            if probability is not None:
+                predicted = int(probability >= threshold)
+                correct = predicted == target
+                attrs.update({"data-observation-probability": repr(float(probability)),
+                              "data-predicted": str(predicted),
+                              "data-correct": str(correct).lower()})
+                if not correct:
+                    attrs.update({"stroke": "#a34b19", "stroke-width": "3",
+                                  "stroke-dasharray": "2 1"})
             if target == 0:
                 marker = SubElement(observations_group, "circle", attrs,
                                     cx=str(px), cy=str(py), r="4")
@@ -137,8 +160,13 @@ def render_decision_svg(
                 marker = SubElement(observations_group, "rect", attrs,
                                     x=str(px-4), y=str(py-4), width="8", height="8")
             SubElement(marker, "title").text = f"({x}, {y}): class {target}"
+            if probability is not None:
+                marker.find("title").text += f"; predicted {predicted}, p = {probability:.6g}"
         label(510, 475, "Circle: class 0", "start")
         label(510, 490, "Square: class 1", "start")
+        if observation_network is not None:
+            root.find("desc").text += " Dashed orange outlines indicate incorrect predictions."
+            label(510, 505, "Dashed: error", "start")
     SubElement(root, "rect", x="100", y="40", width="400", height="400",
                fill="none", stroke="#374151")
     for i in (0, nx-1):
