@@ -73,3 +73,26 @@ class DecisionSvgTests(unittest.TestCase):
                        (0., 0., 2), (0., 0., True)):
             with self.subTest(sample=sample), self.assertRaises(ValueError):
                 render_decision_svg(grid, observations=(sample,))
+
+    def test_observation_diagnostics_use_exact_predictions(self):
+        from synapse.network import DenseNetwork
+        from synapse.visualisation.decision_plot import sample_decision_grid
+
+        network = DenseNetwork(2, 1)
+        network.input_weights = [[1., 0.]]
+        network.hidden_biases = [-.25]
+        network.output_weights = [2.]
+        network.output_bias = 0.
+        grid = sample_decision_grid(network, resolution=2)
+        root = fromstring(render_decision_svg(
+            grid, threshold=.5, observation_network=network,
+            observations=((.4, .5, 0), (.25, .5, 1), (.1, .5, 0))))
+        group = next(e for e in root.iter() if "data-observations" in e.attrib)
+        self.assertEqual([e.attrib["data-predicted"] for e in group], ["1", "1", "0"])
+        self.assertEqual([e.attrib["data-correct"] for e in group], ["false", "true", "true"])
+        self.assertAlmostEqual(float(group[0].attrib["data-observation-probability"]),
+                               network.predict((.4, .5)))
+        self.assertIn("stroke-dasharray", group[0].attrib)
+        self.assertNotIn("stroke-dasharray", group[1].attrib)
+        with self.assertRaises(ValueError):
+            render_decision_svg(grid, observation_network=network)
