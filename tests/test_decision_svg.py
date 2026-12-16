@@ -55,6 +55,7 @@ class DecisionSvgTests(unittest.TestCase):
             grid, threshold=.5, observations=iter(((2., -3., 0), (4., 1., 1)))))
         group = next(e for e in root.iter() if "data-observations" in e.attrib)
         self.assertEqual(len(group), 2)
+        self.assertNotIn("data-accuracy", group.attrib)
         circle, square = group
         self.assertTrue(circle.tag.endswith("circle"))
         self.assertEqual(circle.attrib["data-target"], "0")
@@ -92,6 +93,10 @@ class DecisionSvgTests(unittest.TestCase):
         self.assertEqual([e.attrib["data-correct"] for e in group], ["false", "true", "true"])
         self.assertAlmostEqual(float(group[0].attrib["data-observation-probability"]),
                                network.predict((.4, .5)))
+        self.assertEqual(group.attrib["data-correct-count"], "2")
+        self.assertEqual(group.attrib["data-incorrect-count"], "1")
+        self.assertAlmostEqual(float(group.attrib["data-accuracy"]), 2/3)
+        self.assertIn("Accuracy: 2/3 (66.7%)", [e.text for e in root.iter()])
         self.assertIn("stroke-dasharray", group[0].attrib)
         self.assertNotIn("stroke-dasharray", group[1].attrib)
         with self.assertRaises(ValueError):
