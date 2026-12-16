@@ -167,6 +167,15 @@ def render_decision_svg(
         if observation_network is not None:
             root.find("desc").text += " Dashed orange outlines indicate incorrect predictions."
             label(510, 505, "Dashed: error", "start")
+            correct_count = sum(int(p >= threshold) == target
+                                for _, _, target, p in samples)
+            observations_group.set("data-correct-count", str(correct_count))
+            observations_group.set("data-incorrect-count", str(len(samples) - correct_count))
+            accuracy = correct_count / len(samples)
+            observations_group.set("data-accuracy", repr(accuracy))
+            summary = f"Accuracy: {correct_count}/{len(samples)} ({accuracy:.1%})"
+            label(100, 475, summary, "start")
+            root.find("desc").text += " " + summary + "."
     SubElement(root, "rect", x="100", y="40", width="400", height="400",
                fill="none", stroke="#374151")
     for i in (0, nx-1):
