@@ -56,7 +56,7 @@ class DecisionSvgTests(unittest.TestCase):
         group = next(e for e in root.iter() if "data-observations" in e.attrib)
         self.assertEqual(len(group), 2)
         self.assertNotIn("data-accuracy", group.attrib)
-        for name in ("tn", "fp", "fn", "tp"):
+        for name in ("tn", "fp", "fn", "tp", "precision", "recall", "specificity", "f1"):
             self.assertNotIn(f"data-{name}", group.attrib)
         circle, square = group
         self.assertTrue(circle.tag.endswith("circle"))
@@ -99,6 +99,9 @@ class DecisionSvgTests(unittest.TestCase):
                           for name in ("tn", "fp", "fn", "tp")},
                          {"tn": "1", "fp": "1", "fn": "0", "tp": "1"})
         self.assertIn("TN: 1  FP: 1  FN: 0  TP: 1", [e.text for e in root.iter()])
+        for name, expected in (("precision", .5), ("recall", 1.),
+                               ("specificity", .5), ("f1", 2/3)):
+            self.assertAlmostEqual(float(group.attrib[f"data-{name}"]), expected)
         self.assertEqual(group.attrib["data-correct-count"], "2")
         self.assertEqual(group.attrib["data-incorrect-count"], "1")
         self.assertAlmostEqual(float(group.attrib["data-accuracy"]), 2/3)
@@ -126,3 +129,27 @@ class DecisionSvgTests(unittest.TestCase):
                           for name in ("tn", "fp", "fn", "tp")],
                          ["0", "1", "2", "0"])
         self.assertEqual(float(group.attrib["data-accuracy"]), 0.)
+
+    def test_undefined_classification_ratios(self):
+        from synapse.network import DenseNetwork
+        from synapse.visualisation.decision_plot import sample_decision_grid
+
+        network = DenseNetwork(2, 1)
+        network.input_weights = [[1., 0.]]
+        network.hidden_biases = [-.25]
+        network.output_weights = [2.]
+        network.output_bias = 0.
+        grid = sample_decision_grid(network, resolution=2)
+        for observations, expected in (
+            (((.1, .5, 0),), ("undefined", "undefined", "1.0", "undefined")),
+            (((.4, .5, 1),), ("1.0", "1.0", "undefined", "1.0")),
+            (((.1, .5, 1),), ("undefined", "0.0", "undefined", "0.0")),
+        ):
+            with self.subTest(observations=observations):
+                root = fromstring(render_decision_svg(
+                    grid, threshold=.5, observation_network=network,
+                    observations=observations))
+                group = next(e for e in root.iter() if "data-observations" in e.attrib)
+                self.assertEqual(tuple(group.attrib[f"data-{name}"]
+                                       for name in ("precision", "recall", "specificity", "f1")),
+                                 expected)
