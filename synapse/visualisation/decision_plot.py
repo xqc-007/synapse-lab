@@ -187,6 +187,23 @@ def render_decision_svg(
                 f"false negatives: {fn}; true positives: {tp}."
             )
             root.find("desc").text += " " + summary + "."
+            # Undefined ratios are not equivalent to zero performance.
+            metrics = (
+                ("precision", "Precision", tp, tp + fp),
+                ("recall", "Recall", tp, tp + fn),
+                ("specificity", "Specificity", tn, tn + fp),
+                ("f1", "F1", 2 * tp, 2 * tp + fp + fn),
+            )
+            descriptions = []
+            for name, title, numerator, denominator in metrics:
+                value = numerator / denominator if denominator else None
+                observations_group.set(
+                    f"data-{name}", "undefined" if value is None else repr(value)
+                )
+                descriptions.append(
+                    f"{title}: " + ("undefined" if value is None else f"{value:.1%}")
+                )
+            root.find("desc").text += " " + "; ".join(descriptions) + "."
     SubElement(root, "rect", x="100", y="40", width="400", height="400",
                fill="none", stroke="#374151")
     for i in (0, nx-1):
