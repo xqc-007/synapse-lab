@@ -28,12 +28,22 @@ class BinaryMetrics:
         total = self.true_positive + self.false_negative
         return self.true_positive / total if total else None
 
+    @property
+    def specificity(self) -> float | None:
+        total = self.true_negative + self.false_positive
+        return self.true_negative / total if total else None
+
+    @property
+    def f1(self) -> float | None:
+        total = 2 * self.true_positive + self.false_positive + self.false_negative
+        return 2 * self.true_positive / total if total else None
+
 
 def binary_metrics(targets: Sequence[int], probabilities: Sequence[float],
                    threshold: float = 0.5) -> BinaryMetrics:
     """Count outcomes; probabilities at the threshold are positive.
 
-    Undefined precision or recall is represented by None, not zero.
+    Undefined classification ratios is represented by None, not zero.
     Targets must be hard binary labels rather than soft training targets.
     """
     if not math.isfinite(threshold) or not 0 <= threshold <= 1:
