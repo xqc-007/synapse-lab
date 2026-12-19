@@ -12,6 +12,8 @@ class BinaryMetricsTests(unittest.TestCase):
         self.assertEqual(result.accuracy, 0.5)
         self.assertEqual(result.precision, 0.5)
         self.assertEqual(result.recall, 0.5)
+        self.assertEqual(result.specificity, 0.5)
+        self.assertEqual(result.f1, 0.5)
 
     def test_threshold_is_inclusive(self):
         self.assertEqual(binary_metrics([1], [0.7], 0.7).accuracy, 1)
@@ -21,6 +23,19 @@ class BinaryMetricsTests(unittest.TestCase):
         self.assertIsNone(result.precision)
         self.assertIsNone(result.recall)
         self.assertEqual(result.accuracy, 1)
+
+    def test_specificity_and_f1_edge_cases(self):
+        for targets, probabilities, specificity, f1 in (
+            ([0], [0.1], 1.0, None),
+            ([1], [0.9], None, 1.0),
+            ([1], [0.1], None, 0.0),
+            ([0], [0.9], 0.0, 0.0),
+            ([1, 1, 0, 0], [0.9, 0.1, 0.1, 0.1], 1.0, 2/3),
+        ):
+            with self.subTest(targets=targets, probabilities=probabilities):
+                result = binary_metrics(targets, probabilities)
+                self.assertEqual(result.specificity, specificity)
+                self.assertEqual(result.f1, f1)
 
     def test_invalid_inputs(self):
         for targets, probabilities, threshold in [
