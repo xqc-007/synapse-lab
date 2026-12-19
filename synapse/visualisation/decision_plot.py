@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from synapse.checkpoint import snapshot_network
 from synapse.network import DenseNetwork
+from synapse.metrics import binary_metrics
 
 
 @dataclass(frozen=True)
@@ -167,17 +168,19 @@ def render_decision_svg(
         if observation_network is not None:
             root.find("desc").text += " Dashed orange outlines indicate incorrect predictions."
             label(510, 505, "Dashed: error", "start")
-            counts = [[0, 0], [0, 0]]
-            for _, _, target, probability in samples:
-                counts[target][int(probability >= threshold)] += 1
-            tn, fp = counts[0]
-            fn, tp = counts[1]
+            evaluation = binary_metrics(
+                [target for _, _, target, _ in samples],
+                [probability for _, _, _, probability in samples],
+                threshold,
+            )
+            tn, fp = evaluation.true_negative, evaluation.false_positive
+            fn, tp = evaluation.false_negative, evaluation.true_positive
             for name, count in (("tn", tn), ("fp", fp), ("fn", fn), ("tp", tp)):
                 observations_group.set(f"data-{name}", str(count))
             correct_count = tn + tp
             observations_group.set("data-correct-count", str(correct_count))
             observations_group.set("data-incorrect-count", str(len(samples) - correct_count))
-            accuracy = correct_count / len(samples)
+            accuracy = evaluation.accuracy
             observations_group.set("data-accuracy", repr(accuracy))
             summary = f"Accuracy: {correct_count}/{len(samples)} ({accuracy:.1%})"
             label(100, 475, summary, "start")
@@ -189,14 +192,13 @@ def render_decision_svg(
             root.find("desc").text += " " + summary + "."
             # Undefined ratios are not equivalent to zero performance.
             metrics = (
-                ("precision", "Precision", tp, tp + fp),
-                ("recall", "Recall", tp, tp + fn),
-                ("specificity", "Specificity", tn, tn + fp),
-                ("f1", "F1", 2 * tp, 2 * tp + fp + fn),
+                ("precision", "Precision", evaluation.precision),
+                ("recall", "Recall", evaluation.recall),
+                ("specificity", "Specificity", evaluation.specificity),
+                ("f1", "F1", evaluation.f1),
             )
             descriptions = []
-            for name, title, numerator, denominator in metrics:
-                value = numerator / denominator if denominator else None
+            for name, title, value in metrics:
                 observations_group.set(
                     f"data-{name}", "undefined" if value is None else repr(value)
                 )
