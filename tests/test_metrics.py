@@ -2,7 +2,7 @@
 
 import unittest
 
-from synapse.metrics import BinaryMetrics, binary_metrics
+from synapse.metrics import BinaryMetrics, binary_metrics, threshold_sweep
 
 
 class BinaryMetricsTests(unittest.TestCase):
@@ -46,3 +46,25 @@ class BinaryMetricsTests(unittest.TestCase):
             with self.subTest(targets=targets, probabilities=probabilities):
                 with self.assertRaises(ValueError):
                     binary_metrics(targets, probabilities, threshold)
+
+
+    def test_threshold_sweep_matches_independent_counts(self):
+        targets = [0, 1, 0, 1, 1, 0]
+        probabilities = [0, 1, 0.5, 0.5, 0.2, 0.8]
+        thresholds = [0.5, 1, 0, 0.8, 0.5, 0.21]
+        expected = tuple(
+            (t, binary_metrics(targets, probabilities, t))
+            for t in thresholds
+        )
+        self.assertEqual(threshold_sweep(targets, probabilities, thresholds),
+                         expected)
+
+    def test_threshold_sweep_empty_and_invalid_inputs(self):
+        self.assertEqual(threshold_sweep([1], [0.5], []), ())
+        for thresholds in ([float('nan')], [-0.1], [1.1]):
+            with self.assertRaises(ValueError):
+                threshold_sweep([1], [0.5], thresholds)
+        with self.assertRaises(ValueError):
+            threshold_sweep([1], [float('inf')], [])
+        with self.assertRaises(ValueError):
+            threshold_sweep([], [], [0.5])
