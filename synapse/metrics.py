@@ -93,3 +93,40 @@ def threshold_sweep(targets: Sequence[int], probabilities: Sequence[float],
             baseline.true_positive - tp,
         )
     return tuple((threshold, results[threshold]) for threshold in requested)
+
+
+@dataclass(frozen=True)
+class RocPoint:
+    threshold: float
+    false_positive_rate: float
+    true_positive_rate: float
+
+
+def roc_curve(targets: Sequence[int], probabilities: Sequence[float]) -> tuple[RocPoint, ...]:
+    """Return ROC points in descending threshold order, grouping tied scores.
+
+    The initial infinite threshold predicts no positives, even for scores of
+    one. Both target classes are required for the rates to be defined.
+    """
+    baseline = binary_metrics(targets, probabilities, threshold=0)
+    positives = baseline.true_positive
+    negatives = baseline.false_positive
+    if not positives or not negatives:
+        raise ValueError("ROC analysis requires both target classes.")
+
+    points = [RocPoint(math.inf, 0.0, 0.0)]
+    thresholds = sorted(set(probabilities), reverse=True)
+    for threshold, metrics in threshold_sweep(targets, probabilities, thresholds):
+        points.append(RocPoint(threshold, metrics.false_positive / negatives,
+                               metrics.true_positive / positives))
+    return tuple(points)
+
+
+def roc_auc(targets: Sequence[int], probabilities: Sequence[float]) -> float:
+    """Integrate the ROC curve by trapezoids, giving tied scores half credit."""
+    points = roc_curve(targets, probabilities)
+    return math.fsum(
+        (right.false_positive_rate - left.false_positive_rate)
+        * (left.true_positive_rate + right.true_positive_rate) / 2
+        for left, right in zip(points, points[1:])
+    )
