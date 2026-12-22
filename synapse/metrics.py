@@ -130,3 +130,47 @@ def roc_auc(targets: Sequence[int], probabilities: Sequence[float]) -> float:
         * (left.true_positive_rate + right.true_positive_rate) / 2
         for left, right in zip(points, points[1:])
     )
+
+
+@dataclass(frozen=True)
+class PrecisionRecallPoint:
+    threshold: float
+    precision: float
+    recall: float
+
+
+def precision_recall_curve(
+    targets: Sequence[int], probabilities: Sequence[float],
+) -> tuple[PrecisionRecallPoint, ...]:
+    """Return points in descending threshold order, grouping tied scores.
+
+    The initial (recall=0, precision=1) point is a plotting convention,
+    not a measured precision. At least one positive target is required.
+    """
+    baseline = binary_metrics(targets, probabilities, threshold=0)
+    positives = baseline.true_positive
+    if not positives:
+        raise ValueError("Precision-recall analysis requires positive targets.")
+
+    points = [PrecisionRecallPoint(math.inf, 1.0, 0.0)]
+    for threshold, metrics in threshold_sweep(
+        targets, probabilities, sorted(set(probabilities), reverse=True)
+    ):
+        predicted = metrics.true_positive + metrics.false_positive
+        points.append(PrecisionRecallPoint(
+            threshold, metrics.true_positive / predicted,
+            metrics.true_positive / positives,
+        ))
+    return tuple(points)
+
+
+def average_precision(targets: Sequence[int], probabilities: Sequence[float]) -> float:
+    """Weight precision by each increase in recall, without interpolation.
+
+    Definition: https://scikit-learn.org/stable/modules/generated/sklearn.metrics.average_precision_score.html
+    """
+    points = precision_recall_curve(targets, probabilities)
+    return math.fsum(
+        (right.recall - left.recall) * right.precision
+        for left, right in zip(points, points[1:])
+    )
