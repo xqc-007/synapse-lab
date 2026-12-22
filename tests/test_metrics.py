@@ -2,8 +2,10 @@
 
 import unittest
 
-from synapse.metrics import (BinaryMetrics, RocPoint, binary_metrics, roc_auc,
-                             roc_curve, threshold_sweep)
+from synapse.metrics import (BinaryMetrics, PrecisionRecallPoint, RocPoint,
+                             average_precision, binary_metrics,
+                             precision_recall_curve, roc_auc, roc_curve,
+                             threshold_sweep)
 
 
 class BinaryMetricsTests(unittest.TestCase):
@@ -100,3 +102,39 @@ class RocTests(unittest.TestCase):
             with self.subTest(targets=targets, scores=scores):
                 with self.assertRaises(ValueError):
                     roc_curve(targets, scores)
+
+
+class PrecisionRecallTests(unittest.TestCase):
+    def test_tied_scores_and_endpoints(self):
+        self.assertEqual(
+            precision_recall_curve([0, 1, 0, 1], [1, 1, 0, 0]),
+            (PrecisionRecallPoint(float('inf'), 1, 0),
+             PrecisionRecallPoint(1, 0.5, 0.5),
+             PrecisionRecallPoint(0, 0.5, 1)),
+        )
+
+    def test_average_precision_rankings(self):
+        for scores, expected in (
+            ([0, 1], 1), ([1, 0], 0.5), ([1, 1], 0.5),
+        ):
+            with self.subTest(scores=scores):
+                self.assertEqual(average_precision([0, 1], scores), expected)
+        self.assertAlmostEqual(
+            average_precision([0, 0, 1, 1], [0.1, 0.4, 0.35, 0.8]), 5/6
+        )
+
+    def test_all_positive_and_invalid_inputs(self):
+        self.assertEqual(average_precision([1, 1], [0, 1]), 1)
+        for targets, scores in (
+            ([0], [0.5]), ([], []), ([1], []),
+            ([1], [float('nan')]), ([1], [1.1]), ([1, 2], [0, 1]),
+        ):
+            with self.subTest(targets=targets, scores=scores):
+                with self.assertRaises(ValueError):
+                    average_precision(targets, scores)
+
+    def test_tie_order_invariance(self):
+        self.assertEqual(
+            average_precision([1, 0, 1], [0.5, 0.5, 0.1]),
+            average_precision([0, 1, 1], [0.5, 0.5, 0.1]),
+        )
